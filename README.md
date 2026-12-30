@@ -151,6 +151,32 @@ chmod +x setup-parallel.sh run-parallel.sh
 
 Pairing: tiap node keluar link sendiri di `node-1/beacon.log` s.d. `node-5/beacon.log`, konfirmasi satu-satu dari satu HP/akun Teneo sama. Pairing awal tidak disconnect.
 
+
+### Format tiap provider proxy
+
+Format username **beda tiap provider**, script menyesuaikan dari `PROXY_PROVIDER`:
+
+| Provider | Host:Port | Username per node | Negara |
+|---|---|---|---|
+| Crawlproxies | `res.crawlproxies.com:6969` | `<user>-session-teneo1-time-1800` | Pool acak, tanpa targeting |
+| Webshare | `p.webshare.io:80` | `<user>-id-1001` | Kode negara di username, contoh `id`/`sg`/`us` |
+
+Contoh `.env` Webshare 5 IP Indonesia:
+
+```bash
+PROXY_PROVIDER=webshare
+PROXY_COUNTRY=id
+PROXY_HOST=p.webshare.io
+PROXY_PORT=80
+PROXY_USER=username_webshare
+PROXY_PASS=password_webshare
+NODES=5
+```
+
+Node jadi session `1001` s.d. `1005`, tiap session IP sticky sendiri. Jangan pakai `-rotate` untuk node, IP ganti tiap request.
+
+Catatan Webshare Bos: plan disuspend 29 Des 2026 karena bandwidth 1 GB terlampaui, upgrade dulu sebelum dipakai.
+
 ## Catatan penting
 
 - Env `HTTPS_PROXY` saja tidak cukup: relay WebSocket bisa bocor IP datacenter dan ditolak `VPN detected / Residential IP required`. Proxychains merutekan semua TCP node.
