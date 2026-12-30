@@ -30,7 +30,7 @@ aplikasi lain tidak lewat proxy ini.
 
 ## Deploy
 
-1. Railway → New Project → Deploy from GitHub repo `rhaniemoza/teneo-node-vps`
+1. Railway → New Project → Deploy from GitHub repo `<owner>/teneo-node-vps`
    (beri Railway GitHub App akses hanya repo ini).
 2. Isi Variables di atas.
 3. (Disarankan) Tambah Volume, mount path `/data`.

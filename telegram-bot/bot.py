@@ -494,7 +494,13 @@ class TelegramBot:
         chat = message.get("chat") or {}
         chat_id = chat.get("id")
         text = str(message.get("text") or "").strip().lower()
+        print(
+            f"[{datetime.now().isoformat(timespec='seconds')}] Pesan masuk "
+            f"chat_id={chat_id} username={chat.get('username')} text={text[:40]!r}",
+            flush=True,
+        )
         if not isinstance(chat_id, int) or not self.allowed(chat_id):
+            print(f"  ditolak: chat_id {chat_id} tidak diizinkan", flush=True)
             return
 
         command = text.split()[0].split("@")[0] if text else ""
@@ -615,7 +621,7 @@ class TelegramBot:
 
             try:
                 updates = self.api("getUpdates", payload) or []
-            except RuntimeError as exc:
+            except Exception as exc:
                 print(str(exc), file=sys.stderr, flush=True)
                 time.sleep(5)
                 continue
