@@ -43,6 +43,11 @@ run_node() {
   # Session numerik tetap (sticky), JANGAN pakai -rotate (IP ganti tiap request).
   session=$((1000 + n))
   user="${PROXY_USER}-${PROXY_COUNTRY}-${session}"
+  # Direct proxy per node bila diisi: PROXY1_HOST/PORT, PROXY2_HOST/PORT.
+  eval "direct_host=\${PROXY${n}_HOST:-}"
+  eval "direct_port=\${PROXY${n}_PORT:-}"
+  proxy_ip="$PROXY_IP"; proxy_port="$PROXY_PORT"
+  if [ -n "$direct_host" ]; then proxy_ip="$direct_host"; proxy_port="$direct_port"; user="$PROXY_USER"; fi
   umask 077
   cat > "$conf" <<EOF
 strict_chain
@@ -50,7 +55,7 @@ proxy_dns
 tcp_read_time_out 15000
 tcp_connect_time_out 8000
 [ProxyList]
-http $PROXY_IP $PROXY_PORT $user $PROXY_PASS
+http $proxy_ip $proxy_port $user $PROXY_PASS
 EOF
   chmod 600 "$conf"
 
