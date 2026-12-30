@@ -7,6 +7,8 @@ Fitur:
 - Menu inline modern: Status, Earning, Sync, Node, Bantuan.
 - Data dibaca ulang dari status.json setiap menu dibuka, jadi file bisa
   diperbarui proses lain tanpa restart bot.
+- Notifikasi otomatis ke TELEGRAM_ALLOWED_CHAT_IDS bila earning/connect
+  berubah true<->false (baseline awal tidak dikirim agar tidak spam).
 - Token hanya dari environment variable TELEGRAM_BOT_TOKEN.
 
 Jalankan:
@@ -23,6 +25,7 @@ import html
 import json
 import os
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -34,6 +37,15 @@ BASE_DIR = Path(__file__).resolve().parent
 STATUS_PATH = Path(os.getenv("TENEO_STATUS_PATH", BASE_DIR / "status.json"))
 API_TIMEOUT_SECONDS = 35
 POLL_TIMEOUT_SECONDS = 25
+MONITOR_STATE_PATH = Path(
+    os.getenv("TENEO_MONITOR_STATE_PATH", BASE_DIR / ".monitor-state.json")
+)
+try:
+    MONITOR_INTERVAL_SECONDS = max(
+        5, int(os.getenv("TENEO_MONITOR_INTERVAL_SECONDS", "15"))
+    )
+except ValueError:
+    MONITOR_INTERVAL_SECONDS = 15
 
 
 def load_status() -> dict[str, Any]:
@@ -175,7 +187,8 @@ def render_help(status: dict[str, Any]) -> str:
         "/sync — status sync dan streak\n"
         "/node — detail tiap node\n"
         "/help — bantuan\n\n"
-        "Data dibaca dari <code>status.json</code> dan diperbarui tanpa restart bot."
+        "Data dibaca dari <code>status.json</code> dan diperbarui tanpa restart bot.\n"
+        "Notifikasi otomatis dikirim bila earning/connect berubah."
     )
 
 
@@ -201,6 +214,112 @@ def keyboard(active: str = "home") -> dict[str, Any]:
             [button("🏠 Menu Utama", "home"), button("❓ Bantuan", "help")],
         ]
     }
+
+
+
+# --- Notifikasi otomatis earning/connect ---------------------------------
+# Field boolean yang dipantau, per node dan global (bila ada di status.json):
+#   earning, connected/connect/relay_connected/is_connected.
+# Bila field connected tidak ada, relay_status "Connected"/"Disconnected"
+# diterjemahkan jadi boolean. Nilai selain True/False (mis. null) diabaikan,
+# jadi data belum terverifikasi tidak memicu notifikasi palsu.
+
+_CONNECTED_FIELDS = ("connected", "connect", "relay_connected", "is_connected")
+
+
+def _connected_value(item: dict[str, Any]) -> bool | None:
+    for field in _CONNECTED_FIELDS:
+        value = item.get(field)
+        if isinstance(value, bool):
+            return value
+    relay = str(item.get("relay_status") or "").strip().lower()
+    if relay in {"connected", "connect", "online", "active"}:
+        return True
+    if relay in {"disconnected", "disconnect", "offline", "inactive", "down"}:
+        return False
+    return None
+
+
+def monitor_snapshot(status: dict[str, Any]) -> dict[str, bool]:
+    """Petakan status jadi {kunci: bool} untuk earning/connect saja."""
+    snapshot: dict[str, bool] = {}
+    if isinstance(status.get("earning"), bool):
+        snapshot["global|earning"] = status["earning"]
+    global_connected = _connected_value(status)
+    if global_connected is not None and not nodes(status):
+        snapshot["global|connected"] = global_connected
+    for index, node in enumerate(nodes(status), start=1):
+        name = str(node.get("name") or f"Node {index}").strip() or f"Node {index}"
+        if isinstance(node.get("earning"), bool):
+            snapshot[f"{name}|earning"] = node["earning"]
+        connected = _connected_value(node)
+        if connected is not None:
+            snapshot[f"{name}|connected"] = connected
+    return snapshot
+
+
+def snapshot_changes(
+    previous: dict[str, bool], current: dict[str, bool]
+) -> list[tuple[str, str, bool, bool]]:
+    """Daftar (nama, field, lama, baru) untuk kunci lama yang berubah.
+
+    Kunci baru hanya jadi baseline (tidak dinotifikasi), kunci yang hilang
+    diabaikan agar file status yang sedang ditulis ulang tidak memicu alarm.
+    """
+    changes: list[tuple[str, str, bool, bool]] = []
+    for key in sorted(previous):
+        if key in current and current[key] != previous[key]:
+            name, _, field = key.partition("|")
+            changes.append((name, field, previous[key], current[key]))
+    return changes
+
+
+def render_alert(
+    status: dict[str, Any], changes: list[tuple[str, str, bool, bool]]
+) -> str:
+    labels = {"earning": "Earning", "connected": "Connect"}
+    lines = [header(status, "🚨 PERUBAHAN STATUS TENEO"), ""]
+    for name, field, old, new in changes:
+        icon = "🟢" if new else "🔴"
+        display_name = "Semua node" if name == "global" else name
+        lines.append(
+            f"{icon} <b>{esc(display_name)}</b> — {labels.get(field, field)}: "
+            f"{yes_no(old)} → <b>{yes_no(new)}</b>"
+        )
+    node_list = nodes(status)
+    if node_list:
+        lines.extend(
+            [
+                "",
+                f"Earning aktif: <b>{sum(1 for n in node_list if n.get('earning') is True)}"
+                f"/{len(node_list)} node</b>",
+            ]
+        )
+    lines.extend(["", "<i>Notifikasi otomatis dari pemantauan status.json.</i>"])
+    return "\n".join(lines)
+
+
+def load_monitor_state() -> dict[str, bool] | None:
+    try:
+        with MONITOR_STATE_PATH.open("r", encoding="utf-8") as file:
+            data = json.load(file)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return {str(k): v for k, v in data.items() if isinstance(v, bool)}
+
+
+def save_monitor_state(snapshot: dict[str, bool]) -> None:
+    try:
+        tmp_path = MONITOR_STATE_PATH.with_suffix(".tmp")
+        tmp_path.write_text(
+            json.dumps(snapshot, ensure_ascii=False, sort_keys=True),
+            encoding="utf-8",
+        )
+        tmp_path.replace(MONITOR_STATE_PATH)
+    except OSError as exc:
+        print(f"Gagal menyimpan state monitor: {exc}", file=sys.stderr, flush=True)
 
 
 class TelegramBot:
@@ -306,8 +425,77 @@ class TelegramBot:
             page = "home"
         self.edit_menu(chat_id, message_id, page)
 
+    def notify_changes(
+        self, status: dict[str, Any], changes: list[tuple[str, str, bool, bool]]
+    ) -> bool:
+        """Kirim notif ke semua TELEGRAM_ALLOWED_CHAT_IDS. True bila semua terkirim."""
+        if not self.allowed_chat_ids:
+            print(
+                "Perubahan earning/connect terdeteksi, tapi "
+                "TELEGRAM_ALLOWED_CHAT_IDS kosong; notifikasi tidak dikirim.",
+                file=sys.stderr,
+                flush=True,
+            )
+            return False
+        text = render_alert(status, changes)
+        ok = True
+        for chat_id in sorted(self.allowed_chat_ids):
+            try:
+                self.api(
+                    "sendMessage",
+                    {
+                        "chat_id": chat_id,
+                        "text": text,
+                        "parse_mode": "HTML",
+                        "reply_markup": keyboard("status"),
+                        "disable_web_page_preview": True,
+                    },
+                )
+            except RuntimeError as exc:
+                ok = False
+                print(f"Notif ke {chat_id} gagal: {exc}", file=sys.stderr, flush=True)
+        return ok
+
+    def monitor_once(self, previous: dict[str, bool] | None) -> dict[str, bool] | None:
+        """Satu putaran pantau status.json; kembalikan snapshot terkonfirmasi."""
+        status = load_status()
+        if not status:
+            return previous  # file belum valid; jangan alarm palsu
+        current = monitor_snapshot(status)
+        if not current:
+            return previous
+        if previous is None:
+            save_monitor_state(current)
+            return current  # baseline awal, tanpa notifikasi
+        changes = snapshot_changes(previous, current)
+        if not changes:
+            merged = {**previous, **current}
+            if merged != previous:
+                save_monitor_state(merged)
+            return merged
+        if self.notify_changes(status, changes):
+            merged = {**previous, **current}
+            save_monitor_state(merged)
+            return merged
+        # Gagal kirim: pertahankan snapshot lama agar dicoba lagi putaran berikut.
+        return previous
+
+    def monitor_forever(self) -> None:
+        previous = load_monitor_state()
+        while True:
+            try:
+                previous = self.monitor_once(previous)
+            except Exception as exc:  # monitor tidak boleh mematikan bot
+                print(f"Monitor status error: {exc}", file=sys.stderr, flush=True)
+            time.sleep(MONITOR_INTERVAL_SECONDS)
+
     def poll_forever(self) -> None:
-        print(f"[{datetime.now().isoformat(timespec='seconds')}] Bot polling berjalan.", flush=True)
+        threading.Thread(target=self.monitor_forever, daemon=True).start()
+        print(
+            f"[{datetime.now().isoformat(timespec='seconds')}] Bot polling berjalan; "
+            f"monitor earning/connect tiap {MONITOR_INTERVAL_SECONDS} detik.",
+            flush=True,
+        )
         while True:
             payload: dict[str, Any] = {
                 "timeout": POLL_TIMEOUT_SECONDS,
@@ -359,6 +547,15 @@ def check() -> int:
             return 1
         print(f"OK render:{page} ({len(text)} karakter)")
     print("OK keyboard:", json.dumps(keyboard(), ensure_ascii=False))
+    snapshot = monitor_snapshot(status)
+    print("OK monitor snapshot:", json.dumps(snapshot, ensure_ascii=False))
+    flipped = {key: not value for key, value in snapshot.items()}
+    changes = snapshot_changes(snapshot, flipped)
+    assert len(changes) == len(snapshot), "deteksi perubahan monitor gagal"
+    assert not snapshot_changes(snapshot, snapshot), "perubahan palsu terdeteksi"
+    alert = render_alert(status, changes[:1]) if changes else ""
+    assert not changes or "PERUBAHAN STATUS" in alert
+    print(f"OK monitor diff: {len(changes)} perubahan terdeteksi pada uji balik nilai")
     return 0
 
 

@@ -88,4 +88,4 @@ python3 -m json.tool status.json >/dev/null
 - Token hanya lewat `TELEGRAM_BOT_TOKEN`.
 - Jangan commit token ke repo.
 - Bot ini hanya membaca `status.json`; bot tidak mengubah node, proxy, Railway, atau akun Teneo.
-- Notifikasi otomatis earning/sync belum diaktifkan di versi ini; menu siap dipakai dan data status bisa diperbarui dari file.
+- Notifikasi otomatis aktif: bot memantau `status.json` tiap 15 detik dan mengirim pesan ke semua `TELEGRAM_ALLOWED_CHAT_IDS` bila `earning` atau connect (`connected`/`relay_status`) node berubah true↔false. Baseline awal tidak dikirim agar tidak spam; state terakhir disimpan di `.monitor-state.json` supaya perubahan saat bot mati tetap terdeteksi sesudah restart. Interval bisa diubah lewat `TENEO_MONITOR_INTERVAL_SECONDS` (minimum 5). Bila `TELEGRAM_ALLOWED_CHAT_IDS` kosong, notifikasi tidak dikirim ke siapa pun.
