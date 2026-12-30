@@ -1,7 +1,138 @@
 # Teneo Node VPS
 
-Node Teneo Beacon di VPS Instabox, trafik node saja lewat IP residensial Crawlproxies (proxychains4). Aplikasi lain tidak lewat proxy.
+Node Teneo Beacon di VPS Linux, trafik node saja lewat IP residensial Crawlproxies memakai proxychains4. Aplikasi lain di VPS tidak lewat proxy ini.
 
-Status 30 Des 2026: pairing berhasil, earning=true, IP validated, exit Panama (pool acak, plan tanpa targeting negara). Sisa bandwidth proxy saat itu 0,17 GB.
+Status terverifikasi 30 Des 2026: pairing berhasil, `earning=true`, `IP validated`, exit Panama (pool acak, plan Residential tanpa targeting negara).
 
-Kredensial proxy TIDAK disimpan di repo ini.
+> Repo private. Kredensial proxy, `.env` asli, dan data login/pairing Teneo TIDAK disimpan di repo. Clone saja belum cukup: isi `.env` sendiri dan pairing Teneo sekali di mesin baru.
+
+## Syarat
+
+- VPS Linux x86_64, akses sudo
+- Akun Teneo (login Hub untuk pairing)
+- Plan proxy residensial aktif + username/password proxy
+- Bandwidth proxy cukup (node memakai bandwidth terus)
+
+## Instalasi dari awal
+
+### 1. Clone repo
+
+Repo private, login GitHub dulu:
+
+```bash
+git clone https://github.com/rhaniemoza/teneo-node-vps.git
+cd teneo-node-vps
+```
+
+### 2. Install Teneo Beacon + proxychains4
+
+```bash
+curl -sSL https://github.com/TeneoProtocolAI/teneo-beacon-cli/releases/latest/download/install.sh | bash
+sudo apt-get update && sudo apt-get install -y proxychains4 curl
+teneo-beacon --version
+```
+
+### 3. Siapkan folder node
+
+```bash
+sudo mkdir -p /data/teneo-node
+sudo chown "$USER" /data/teneo-node
+cp .env.example .env
+cp proxychains.conf.example proxychains.conf
+cp run.sh.example /data/teneo-node/run.sh
+chmod 700 /data/teneo-node/run.sh
+```
+
+### 4. Isi .env
+
+Edit `.env`, isi username/password proxy sendiri:
+
+```bash
+PROXY_HOST=res.crawlproxies.com
+PROXY_PORT=6969
+PROXY_USER=isi_username_proxy
+PROXY_PASS=isi_password_proxy
+PROXY_SESSION=teneo1
+PROXY_STICKY_SECONDS=1800
+```
+
+`.env` sudah masuk `.gitignore`, jangan commit.
+
+### 5. Isi proxychains.conf
+
+Proxychains menolak hostname di baris proxy pertama, resolve dulu ke IP numerik:
+
+```bash
+getent hosts res.crawlproxies.com
+```
+
+Edit `proxychains.conf`, ganti `0.0.0.0`, `USERNAME`, `PASSWORD`.
+Username sticky contoh: `USERNAME-session-teneo1-time-1800`
+
+```text
+strict_chain
+proxy_dns
+tcp_read_time_out 15000
+tcp_connect_time_out 8000
+[ProxyList]
+http <IP-gateway-numerik> 6969 <user-session-teneo1-time-1800> <password>
+```
+
+Lalu:
+
+```bash
+chmod 600 proxychains.conf .env
+cp proxychains.conf /data/teneo-node/proxychains.conf
+chmod 600 /data/teneo-node/proxychains.conf
+```
+
+### 6. Tes IP residensial
+
+```bash
+proxychains4 -q -f /data/teneo-node/proxychains.conf curl -s https://ipinfo.io/json
+```
+
+Pastikan IP keluar bukan IP VPS dan negaranya sesuai pool proxy.
+
+### 7. Jalankan node + pairing
+
+```bash
+nohup /data/teneo-node/run.sh > /data/teneo-node/beacon.log 2>&1 &
+tail -f /data/teneo-node/beacon.log
+```
+
+Log menampilkan link pairing `https://hub.teneo.pro/pair?code=XXXXXX` (berlaku ±5 menit). Buka link, login akun Teneo, konfirmasi pairing.
+
+### 8. Verifikasi earning
+
+Di log harus muncul:
+
+```text
+[profile] email@contoh.com stale=false
+[relay] status=Connected
+[config-points] eligible=true earning=true reason=IP validated
+```
+
+Cek proses:
+
+```bash
+ps aux | grep '[t]eneo-beacon'
+tail -n 30 /data/teneo-node/beacon.log
+```
+
+## Catatan penting
+
+- Env `HTTPS_PROXY` saja tidak cukup: relay WebSocket bisa bocor IP datacenter dan ditolak `VPN detected / Residential IP required`. Proxychains merutekan semua TCP node.
+- Plan Residential biasa: IP pool acak dunia, tanpa targeting negara, sticky maks ±30 menit per session.
+- Mau negara tertentu (Indonesia/Singapura): perlu plan Premium/Private dengan targeting.
+- VPS free plan bisa auto-pause/cooldown, node ikut berhenti sampai VPS resume.
+- Bandwidth proxy habis = node berhenti earning. Pantau sisa bandwidth di dashboard proxy.
+- Ganti password proxy bila pernah terkirim di chat.
+
+## File repo
+
+- `.env.example` — contoh variabel, salin ke `.env`
+- `proxychains.conf.example` — contoh routing proxy
+- `run.sh.example` — contoh script jalan node
+- `INSTALL.md` — ringkasan install
+- `.gitignore` — `.env`, `proxychains.conf`, log tidak ikut commit
