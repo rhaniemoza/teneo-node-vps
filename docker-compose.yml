@@ -1,0 +1,29 @@
+services:
+  node-1:
+    build: .
+    hostname: linux-node-1-2d3ba7
+    environment:
+      NODES: "1"
+      NODE_INDEX: "1"
+      PROXY_USER: ${PROXY_USER}
+      PROXY_PASS: ${PROXY_PASS}
+      PROXY_HOST: ${PROXY1_HOST}
+      PROXY_PORT: ${PROXY1_PORT}
+    volumes:
+      - node1-data:/data
+volumes:
+  node-2:
+    build: .
+    hostname: linux-node-2-9d6b6a
+    environment:
+      NODES: "1"
+      NODE_INDEX: "2"
+      PROXY_USER: ${PROXY_USER}
+      PROXY_PASS: ${PROXY_PASS}
+      PROXY_HOST: ${PROXY2_HOST}
+      PROXY_PORT: ${PROXY2_PORT}
+    volumes:
+      - node2-data:/data
+volumes:
+  node1-data:
+  node2-data:
