@@ -4,7 +4,9 @@ Bot Telegram profesional untuk monitoring Teneo Railway.
 
 Fitur:
 - Long polling Telegram Bot API (tanpa library eksternal).
-- Menu inline modern: Status, Earning, Sync, Node, Bantuan.
+- Menu inline modern: Status, Earning, Sync, Node, Pairing, Bantuan.
+- Menu Pairing membaca link dari field pairing_links di status.json dan
+  menampilkannya sebagai tombol URL, jadi tidak perlu membuka Railway.
 - Data dibaca ulang dari status.json setiap menu dibuka, jadi file bisa
   diperbarui proses lain tanpa restart bot.
 - Notifikasi otomatis ke TELEGRAM_ALLOWED_CHAT_IDS bila earning/connect
@@ -28,6 +30,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -85,6 +88,64 @@ def nodes(status: dict[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         return []
     return [item for item in raw if isinstance(item, dict)]
+
+
+def _valid_pairing_url(value: Any) -> str | None:
+    url = str(value or "").strip()
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme in {"http", "https"} and parsed.netloc:
+        return url
+    return None
+
+
+def pairing_links(status: dict[str, Any]) -> list[dict[str, str]]:
+    """Normalkan field pairing_links jadi [{name, url, code, expires_at}].
+
+    Format yang diterima di status.json:
+    - list string URL: ["https://hub.teneo.pro/pair?code=XXXX"]
+    - list objek: [{"name": "Node 1", "url": "...", "code": "XXXX",
+      "expires_at": "2026-12-31 03:16 WIB"}]  (url boleh diganti link)
+    - objek per node: {"Node 1": "https://...", "Node 2": "https://..."}
+    Entri tanpa URL http/https valid dibuang.
+    """
+    raw = status.get("pairing_links")
+    entries: list[tuple[Any, Any]] = []
+    if isinstance(raw, list):
+        entries = [(None, item) for item in raw]
+    elif isinstance(raw, dict):
+        entries = list(raw.items())
+
+    result: list[dict[str, str]] = []
+    for key, item in entries:
+        name = key
+        url = None
+        code = ""
+        expires_at = ""
+        if isinstance(item, str):
+            url = item
+        elif isinstance(item, dict):
+            name = item.get("name") or item.get("node") or item.get("label") or key
+            url = item.get("url") or item.get("link") or item.get("pairing_url")
+            code = str(item.get("code") or "").strip()
+            expires_at = str(item.get("expires_at") or item.get("expired_at") or "").strip()
+            if not url and code:
+                url = f"https://hub.teneo.pro/pair?code={urllib.parse.quote(code)}"
+        valid_url = _valid_pairing_url(url)
+        if not valid_url:
+            continue
+        if not code:
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(valid_url).query)
+            code = (query.get("code") or [""])[0]
+        result.append(
+            {
+                "name": str(name or f"Node {len(result) + 1}").strip()
+                or f"Node {len(result) + 1}",
+                "url": valid_url,
+                "code": code,
+                "expires_at": expires_at,
+            }
+        )
+    return result
 
 
 def header(status: dict[str, Any], title: str) -> str:
@@ -177,6 +238,40 @@ def render_nodes(status: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def render_pairing(status: dict[str, Any]) -> str:
+    lines = [header(status, "🔗 PAIRING NODE"), ""]
+    links = pairing_links(status)
+    if not links:
+        lines.append("Belum ada link pairing aktif di <code>status.json</code>.")
+        lines.append("")
+        lines.append(
+            "Link muncul bila node butuh pairing. Isi field "
+            "<code>pairing_links</code>, lalu buka menu ini lagi — "
+            "tidak perlu membuka Railway."
+        )
+        return "\n".join(lines)
+
+    lines.append("Tap tombol di bawah untuk pairing tiap node:")
+    lines.append("")
+    for link in links:
+        lines.append(
+            f"🔗 <b>{esc(link['name'])}</b> — "
+            f"<a href=\"{html.escape(link['url'], quote=True)}\">buka link pairing</a>"
+        )
+        if link["code"]:
+            lines.append(f"   Kode: <code>{esc(link['code'])}</code>")
+        if link["expires_at"]:
+            lines.append(f"   Berlaku sampai: <code>{esc(link['expires_at'])}</code>")
+    lines.extend(
+        [
+            "",
+            "<i>Kode pairing biasanya berlaku ±300 detik. "
+            "Jangan bagikan link ini ke orang lain.</i>",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def render_help(status: dict[str, Any]) -> str:
     return (
         f"{header(status, '❓ BANTUAN')}\n\n"
@@ -186,6 +281,7 @@ def render_help(status: dict[str, Any]) -> str:
         "/earning — earning dan fragments\n"
         "/sync — status sync dan streak\n"
         "/node — detail tiap node\n"
+        "/pairing — link pairing node\n"
         "/help — bantuan\n\n"
         "Data dibaca dari <code>status.json</code> dan diperbarui tanpa restart bot.\n"
         "Notifikasi otomatis dikirim bila earning/connect berubah."
@@ -198,22 +294,33 @@ RENDERERS = {
     "earning": render_earning,
     "sync": render_sync,
     "node": render_nodes,
+    "pairing": render_pairing,
     "help": render_help,
 }
 
 
-def keyboard(active: str = "home") -> dict[str, Any]:
+def keyboard(
+    active: str = "home", status: dict[str, Any] | None = None
+) -> dict[str, Any]:
     def button(label: str, key: str) -> dict[str, str]:
         prefix = "● " if key == active else ""
         return {"text": f"{prefix}{label}", "callback_data": f"menu:{key}"}
 
-    return {
-        "inline_keyboard": [
+    rows: list[list[dict[str, str]]] = []
+    if active == "pairing" and status is not None:
+        for link in pairing_links(status):
+            rows.append(
+                [{"text": f"🔗 Pairing {link['name']}", "url": link["url"]}]
+            )
+    rows.extend(
+        [
             [button("📊 Status", "status"), button("⚡ Earning", "earning")],
             [button("🔄 Sync", "sync"), button("🖥 Node", "node")],
-            [button("🏠 Menu Utama", "home"), button("❓ Bantuan", "help")],
+            [button("🔗 Pairing", "pairing"), button("❓ Bantuan", "help")],
+            [button("🏠 Menu Utama", "home")],
         ]
-    }
+    )
+    return {"inline_keyboard": rows}
 
 
 
@@ -358,7 +465,7 @@ class TelegramBot:
                 "chat_id": chat_id,
                 "text": renderer(status),
                 "parse_mode": "HTML",
-                "reply_markup": keyboard(page),
+                "reply_markup": keyboard(page, status),
                 "disable_web_page_preview": True,
             },
         )
@@ -374,7 +481,7 @@ class TelegramBot:
                     "message_id": message_id,
                     "text": renderer(status),
                     "parse_mode": "HTML",
-                    "reply_markup": keyboard(page),
+                    "reply_markup": keyboard(page, status),
                     "disable_web_page_preview": True,
                 },
             )
@@ -399,6 +506,8 @@ class TelegramBot:
             "/sync": "sync",
             "/node": "node",
             "/nodes": "node",
+            "/pairing": "pairing",
+            "/pair": "pairing",
             "/help": "help",
             "/bantuan": "help",
         }
@@ -447,7 +556,7 @@ class TelegramBot:
                         "chat_id": chat_id,
                         "text": text,
                         "parse_mode": "HTML",
-                        "reply_markup": keyboard("status"),
+                        "reply_markup": keyboard("status", status),
                         "disable_web_page_preview": True,
                     },
                 )
@@ -547,6 +656,30 @@ def check() -> int:
             return 1
         print(f"OK render:{page} ({len(text)} karakter)")
     print("OK keyboard:", json.dumps(keyboard(), ensure_ascii=False))
+    sample = {
+        **status,
+        "pairing_links": [
+            {
+                "name": "Node 1",
+                "url": "https://hub.teneo.pro/pair?code=CONTOH12",
+                "expires_at": "contoh",
+            },
+            "https://hub.teneo.pro/pair?code=CONTOH34",
+            {"name": "Rusak", "url": "javascript:alert(1)"},
+        ],
+    }
+    sample_links = pairing_links(sample)
+    assert len(sample_links) == 2, "parser pairing_links gagal"
+    assert sample_links[0]["code"] == "CONTOH12"
+    assert sample_links[1]["name"] == "Node 2"
+    pairing_text = render_pairing(sample)
+    assert "buka link pairing" in pairing_text and "CONTOH12" in pairing_text
+    pairing_rows = keyboard("pairing", sample)["inline_keyboard"]
+    url_buttons = [row[0] for row in pairing_rows if "url" in row[0]]
+    assert len(url_buttons) == 2, "tombol URL pairing gagal"
+    assert all(b["url"].startswith("https://hub.teneo.pro/pair?code=") for b in url_buttons)
+    assert "Belum ada link pairing" in render_pairing({**status, "pairing_links": []})
+    print(f"OK pairing: {len(sample_links)} link contoh, {len(url_buttons)} tombol URL")
     snapshot = monitor_snapshot(status)
     print("OK monitor snapshot:", json.dumps(snapshot, ensure_ascii=False))
     flipped = {key: not value for key, value in snapshot.items()}

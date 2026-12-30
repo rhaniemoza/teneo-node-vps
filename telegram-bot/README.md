@@ -10,6 +10,7 @@ Bot memakai Python standar saja. Tidak perlu `pip install`.
 - **⚡ Earning** — rate, total fragments, epoch, earning tiap node.
 - **🔄 Sync** — status sync, multiplier, streak, jadwal sync.
 - **🖥 Node** — lokasi, exit IP, earning, relay, dan validasi IP tiap node.
+- **🔗 Pairing** — tombol link pairing tiap node dari `pairing_links` di `status.json`, tanpa membuka Railway.
 - **❓ Bantuan** — daftar perintah.
 
 Perintah yang tersedia:
@@ -20,6 +21,7 @@ Perintah yang tersedia:
 /earning
 /sync
 /node
+/pairing
 /help
 ```
 
@@ -62,6 +64,25 @@ Bot membaca ulang `status.json` setiap menu dibuka. Proses lain cukup memperbaru
 - `next_sync_at`
 - `nodes[].earning`
 - `nodes[].relay_status`
+- `pairing_links`
+
+Contoh `pairing_links` (kode contoh, bukan kode asli):
+
+```json
+"pairing_links": [
+  {
+    "name": "Node 1",
+    "url": "https://hub.teneo.pro/pair?code=CONTOH12",
+    "expires_at": "2026-12-31 03:16 WIB"
+  },
+  {
+    "name": "Node 2",
+    "url": "https://hub.teneo.pro/pair?code=CONTOH34"
+  }
+]
+```
+
+Menu **🔗 Pairing** / perintah `/pairing` menampilkan tiap link sebagai tombol URL. Kode pairing biasanya berlaku ±300 detik, jadi perbarui `pairing_links` segera sesudah node mencetak kode baru dan kosongkan lagi (`[]`) sesudah pairing berhasil. Link pairing bersifat sensitif: batasi bot dengan `TELEGRAM_ALLOWED_CHAT_IDS` dan jangan commit link asli ke repo publik.
 
 Gunakan `null` untuk data yang belum terverifikasi. Bot akan menampilkan **“Belum tersedia”**, bukan mengarang angka.
 
