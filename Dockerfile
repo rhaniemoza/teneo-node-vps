@@ -7,13 +7,7 @@ RUN apt-get update \
       proxychains4 curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-# Install Teneo Beacon CLI resmi, lalu pastikan binary ada di /usr/local/bin.
-RUN curl -fsSL https://github.com/TeneoProtocolAI/teneo-beacon-cli/releases/latest/download/install.sh | bash \
- && BIN="$(command -v teneo-beacon || find /root /usr/local /opt -name teneo-beacon -type f 2>/dev/null | head -n 1)" \
- && test -n "$BIN" \
- && cp "$BIN" /usr/local/bin/teneo-beacon \
- && chmod +x /usr/local/bin/teneo-beacon \
- && /usr/local/bin/teneo-beacon --version || true
+RUN curl -fsSL -o /usr/local/bin/teneo-beacon https://github.com/TeneoProtocolAI/teneo-beacon-cli/releases/download/cli-v0.7.0/teneo-beacon-x86_64 && chmod +x /usr/local/bin/teneo-beacon && ls -lh /usr/local/bin/teneo-beacon
 
 COPY railway-entrypoint.sh /usr/local/bin/railway-entrypoint.sh
 RUN chmod +x /usr/local/bin/railway-entrypoint.sh \
