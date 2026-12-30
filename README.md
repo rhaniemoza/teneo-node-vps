@@ -13,3 +13,6 @@ PROXY1_HOST, PROXY1_PORT, PROXY2_HOST, PROXY2_PORT (direct proxy Singapore dari 
 4. Pairing di hub.teneo.pro, cek log earning=true IP validated.
 
 Traffic node lewat proxychains + Webshare, bukan IP Railway.
+
+## Container per node
+Satu container per node/IP, hostname berbeda otomatis.
