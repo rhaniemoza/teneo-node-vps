@@ -120,6 +120,28 @@ ps aux | grep '[t]eneo-beacon'
 tail -n 30 /data/teneo-node/beacon.log
 ```
 
+## Paralel banyak IP proxy
+
+Satu node = satu session sticky = satu IP residensial. Atur jumlah di `.env`:
+
+```bash
+NODES=3
+NODE_BASE=/data/teneo-node
+```
+
+Buat config semua node lalu jalankan paralel:
+
+```bash
+chmod +x setup-parallel.sh run-parallel.sh
+./setup-parallel.sh
+./run-parallel.sh start
+./run-parallel.sh status
+./run-parallel.sh logs 1
+./run-parallel.sh stop
+```
+
+Tiap node folder sendiri `/data/teneo-node/node-1`, `node-2`, dst, config + log + pairing sendiri. Saat start pertama, tiap node menampilkan link pairing sendiri di lognya, pairing satu-satu. Bandwidth proxy terbagi semua node, makin banyak node makin cepat habis.
+
 ## Catatan penting
 
 - Env `HTTPS_PROXY` saja tidak cukup: relay WebSocket bisa bocor IP datacenter dan ditolak `VPN detected / Residential IP required`. Proxychains merutekan semua TCP node.
