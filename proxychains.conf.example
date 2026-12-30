@@ -1,0 +1,7 @@
+strict_chain
+proxy_dns
+tcp_read_time_out 15000
+tcp_connect_time_out 8000
+[ProxyList]
+# http <IP-gateway-numerik> 6969 <user-session-...-time-1800> <password>
+http 0.0.0.0 6969 USERNAME PASSWORD

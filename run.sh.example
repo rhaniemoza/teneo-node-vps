@@ -1,0 +1,5 @@
+#!/bin/bash
+# Salin proxychains.conf.example ke proxychains.conf, isi kredensial sendiri, chmod 600
+set -e
+cd /data/teneo-node
+exec proxychains4 -q -f /data/teneo-node/proxychains.conf /usr/local/bin/teneo-beacon --quiet
