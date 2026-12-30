@@ -120,27 +120,36 @@ ps aux | grep '[t]eneo-beacon'
 tail -n 30 /data/teneo-node/beacon.log
 ```
 
-## Paralel banyak IP proxy
 
-Satu node = satu session sticky = satu IP residensial. Atur jumlah di `.env`:
+### Pengaturan .env paralel
+
+| Variabel | Contoh | Keterangan |
+|---|---|---|
+| `PROXY_HOST` | `res.crawlproxies.com` | Gateway proxy |
+| `PROXY_PORT` | `6969` | Port HTTP proxy |
+| `PROXY_USER` | `abc123-residential` | Username dasar, tanpa suffix session |
+| `PROXY_PASS` | `password_proxy` | Password proxy, jangan commit |
+| `PROXY_SESSION` | `teneo1` | Session mode 1 node |
+| `PROXY_STICKY_SECONDS` | `1800` | Sticky IP 30 menit |
+| `NODES` | `5` | Jumlah node/IP paralel |
+| `NODE_BASE` | `/data/teneo-node` | Folder induk node |
+
+Format `.env`: `NAMA=nilai`, tanpa spasi, tanpa tanda kutip. Script otomatis membuat username per node: `<PROXY_USER>-session-teneo1-time-1800`, `teneo2`, dst. Jadi `PROXY_USER` cukup username dasar.
+
+Contoh 5 IP paralel:
 
 ```bash
-NODES=3
-NODE_BASE=/data/teneo-node
-```
-
-Buat config semua node lalu jalankan paralel:
-
-```bash
+cp .env.example .env
+nano .env
+# isi PROXY_USER, PROXY_PASS, NODES=5
+chmod 600 .env
 chmod +x setup-parallel.sh run-parallel.sh
-./setup-parallel.sh
 ./run-parallel.sh start
 ./run-parallel.sh status
 ./run-parallel.sh logs 1
-./run-parallel.sh stop
 ```
 
-Tiap node folder sendiri `/data/teneo-node/node-1`, `node-2`, dst, config + log + pairing sendiri. Saat start pertama, tiap node menampilkan link pairing sendiri di lognya, pairing satu-satu. Bandwidth proxy terbagi semua node, makin banyak node makin cepat habis.
+Pairing: tiap node keluar link sendiri di `node-1/beacon.log` s.d. `node-5/beacon.log`, konfirmasi satu-satu dari satu HP/akun Teneo sama. Pairing awal tidak disconnect.
 
 ## Catatan penting
 
