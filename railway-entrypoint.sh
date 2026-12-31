@@ -66,7 +66,7 @@ EOF
 
   while true; do
     echo "[node-$n] start teneo-beacon (pairing link akan muncul di log ini bila belum pairing)"
-    HOSTNAME="linux-node-$n-$(head -c4 /dev/urandom | od -An -tx1 | tr -d " ")" HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" XDG_DATA_HOME="$dir/home/.local/share" \
+    HOSTNAME="${NODE_NAME:-teneo-node-$n}" HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" XDG_DATA_HOME="$dir/home/.local/share" \
       proxychains4 -q -f "$conf" /usr/local/bin/teneo-beacon --quiet 2>&1 \
       | sed -u "s/^/[node-$n] /"
     echo "[node-$n] beacon keluar, restart 10 detik..."
